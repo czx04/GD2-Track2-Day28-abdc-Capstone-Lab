@@ -1,0 +1,150 @@
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?Set AIRFLOW_DB_PASSWORD}@postgres:5432/airflow
+  AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+  AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+  AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "15"
+  PIPELINE_URL: http://pipeline:8000
+  PIPELINE_TOKEN: ${PIPELINE_TOKEN:?Set PIPELINE_TOKEN}
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.11.1-python3.11
+  profiles: [data]
+  networks: [core-net]
+  environment: *airflow-env
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags:ro
+
+services:
+  litellm-keys-init:
+    image: python:3.12-slim
+    profiles: [data]
+    restart: "no"
+    mem_limit: 128m
+    entrypoint: ["python3", "/opt/litellm/provision-keys.py"]
+    environment:
+      LITELLM_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY}
+      KEY_FILE: /run/secrets/pipeline-embed.key
+    volumes:
+      - ./infra/litellm/provision-keys.py:/opt/litellm/provision-keys.py:ro
+      - litellm-keys:/run/secrets
+    networks: [agents-net]
+    depends_on:
+      litellm:
+        condition: service_healthy
+
+  pipeline:
+    build: ./services/pipeline
+    profiles: [data]
+    mem_limit: 2g
+    ports:
+      - "127.0.0.1:28116:8000"
+    networks: [core-net, agents-net]
+    environment:
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN:?Set PIPELINE_TOKEN}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      LAKE_BUCKET: lake
+      POSTGRES_DSN: postgresql://ingest:${INGEST_DB_PASSWORD:?Set INGEST_DB_PASSWORD}@postgres:5432/capstone
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY}
+      LITELLM_URL: http://litellm:4000
+      LITELLM_EMBED_KEY_FILE: /run/secrets/pipeline-embed.key
+      DOCUMENTS_PATH: /data/documents.json
+      CONTRACTS_PATH: /app/contracts/silver-contract.yaml
+    volumes:
+      - type: bind
+        source: ./.work/cp2-data/${DATA_SEED:-28}/documents.json
+        target: /data/documents.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./contracts:/app/contracts:ro
+      - litellm-keys:/run/secrets:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      qdrant-health:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 12
+
+  airflow-init:
+    <<: *airflow-common
+    restart: "no"
+    mem_limit: 1g
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_DB_PASSWORD:?Set AIRFLOW_DB_PASSWORD}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        airflow db migrate
+        airflow users create \
+          --username "$${_AIRFLOW_WWW_USER_USERNAME}" \
+          --password "$${_AIRFLOW_WWW_USER_PASSWORD}" \
+          --firstname Admin \
+          --lastname User \
+          --role Admin \
+          --email admin@example.com || true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  airflow-webserver:
+    <<: *airflow-common
+    mem_limit: 1843m
+    environment:
+      <<: *airflow-env
+      AIRFLOW__WEBSERVER__WORKERS: "2"
+      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: "300"
+      AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: "180"
+    ports:
+      - "127.0.0.1:28102:8080"
+    command: webserver
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 15
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pipeline:
+        condition: service_healthy
+
+  airflow-scheduler:
+    <<: *airflow-common
+    mem_limit: 1843m
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
+      interval: 15s
+      timeout: 20s
+      start_period: 60s
+      retries: 12
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pipeline:
+        condition: service_healthy
+
+volumes:
+  litellm-keys:

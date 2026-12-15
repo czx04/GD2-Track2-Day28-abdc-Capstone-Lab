@@ -1,0 +1,230 @@
+apiVersion: v3.0.0
+kind: DataContract
+id: vin-day28-silver-contract
+version: 1.0.0
+status: active
+name: Vin Day28 Lakehouse Silver Contract
+description: >
+  ODCS-style data quality contract for Silver CDC tables and policy documents.
+  Every SQL check returns a single integer column `violation_count` where 0 means pass.
+
+datasets:
+  - name: silver_accounts
+    kind: cdc
+    description: Latest CRM account state from vin.crm.accounts
+    checks:
+      - id: accounts_not_empty
+        description: silver_accounts must contain at least one row
+        sql: >
+          SELECT CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END AS violation_count
+          FROM silver_accounts
+      - id: accounts_unique_id
+        description: account id must be unique
+        sql: >
+          SELECT COUNT(*) - COUNT(DISTINCT id) AS violation_count
+          FROM silver_accounts
+      - id: accounts_id_format
+        description: account id must match ^C-[0-9]+$
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_accounts
+          WHERE id IS NULL OR NOT regexp_matches(id, '^C-[0-9]+$')
+      - id: accounts_non_empty_strings
+        description: display_name and region must be non-null and non-empty
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_accounts
+          WHERE display_name IS NULL OR TRIM(display_name) = ''
+             OR region IS NULL OR TRIM(region) = ''
+      - id: accounts_valid_segment
+        description: segment must be one of sme, mid, enterprise
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_accounts
+          WHERE segment IS NULL OR segment NOT IN ('sme', 'mid', 'enterprise')
+      - id: accounts_valid_status
+        description: status must be one of active, paused, pending
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_accounts
+          WHERE status IS NULL OR status NOT IN ('active', 'paused', 'pending')
+      - id: accounts_non_negative_credit
+        description: credit_vnd must be >= 0
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_accounts
+          WHERE credit_vnd IS NULL OR credit_vnd < 0
+      - id: accounts_segment_credit_cap
+        description: credit_vnd must respect segment caps (sme<=400M, mid<=2B, enterprise<=10B)
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_accounts
+          WHERE (segment = 'sme' AND credit_vnd > 400000000)
+             OR (segment = 'mid' AND credit_vnd > 2000000000)
+             OR (segment = 'enterprise' AND credit_vnd > 10000000000)
+      - id: accounts_updated_at_not_null
+        description: updated_at must not be null
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_accounts
+          WHERE updated_at IS NULL
+
+  - name: silver_orders
+    kind: cdc
+    description: Latest ERP orders state from vin.erp.orders
+    checks:
+      - id: orders_not_empty
+        description: silver_orders must contain at least one row
+        sql: >
+          SELECT CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END AS violation_count
+          FROM silver_orders
+      - id: orders_unique_id
+        description: order id must be unique
+        sql: >
+          SELECT COUNT(*) - COUNT(DISTINCT id) AS violation_count
+          FROM silver_orders
+      - id: orders_id_format
+        description: order id must match ^O-[0-9]+$
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_orders
+          WHERE id IS NULL OR NOT regexp_matches(id, '^O-[0-9]+$')
+      - id: orders_fk_account_id
+        description: every order account_id must exist in silver_accounts
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_orders o
+          LEFT JOIN silver_accounts a ON o.account_id = a.id
+          WHERE o.account_id IS NULL OR a.id IS NULL
+      - id: orders_valid_status
+        description: order status must be one of draft, confirmed, paid
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_orders
+          WHERE status IS NULL OR status NOT IN ('draft', 'confirmed', 'paid')
+      - id: orders_non_negative_amount
+        description: amount_vnd must be >= 0
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_orders
+          WHERE amount_vnd IS NULL OR amount_vnd < 0
+      - id: orders_updated_at_not_null
+        description: updated_at must not be null
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_orders
+          WHERE updated_at IS NULL
+
+  - name: silver_credit_requests
+    kind: cdc
+    description: Latest ERP credit requests from vin.erp.credit_requests
+    checks:
+      - id: credit_requests_not_empty
+        description: silver_credit_requests must contain at least one row
+        sql: >
+          SELECT CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END AS violation_count
+          FROM silver_credit_requests
+      - id: credit_requests_unique_id
+        description: credit request id must be unique
+        sql: >
+          SELECT COUNT(*) - COUNT(DISTINCT id) AS violation_count
+          FROM silver_credit_requests
+      - id: credit_requests_id_format
+        description: credit request id must match ^R-[0-9]+$
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_credit_requests
+          WHERE id IS NULL OR NOT regexp_matches(id, '^R-[0-9]+$')
+      - id: credit_requests_fk_account_id
+        description: every credit request account_id must exist in silver_accounts
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_credit_requests r
+          LEFT JOIN silver_accounts a ON r.account_id = a.id
+          WHERE r.account_id IS NULL OR a.id IS NULL
+      - id: credit_requests_positive_requested
+        description: requested_vnd must be > 0
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_credit_requests
+          WHERE requested_vnd IS NULL OR requested_vnd <= 0
+      - id: credit_requests_non_empty_reason
+        description: reason must be non-null and non-empty
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_credit_requests
+          WHERE reason IS NULL OR TRIM(reason) = ''
+      - id: credit_requests_valid_status
+        description: status must be one of submitted, approved, rejected
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_credit_requests
+          WHERE status IS NULL OR status NOT IN ('submitted', 'approved', 'rejected')
+      - id: credit_requests_unique_idempotency_key
+        description: idempotency_key must be non-empty and unique
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM (
+            SELECT idempotency_key
+            FROM silver_credit_requests
+            GROUP BY idempotency_key
+            HAVING idempotency_key IS NULL OR TRIM(idempotency_key) = '' OR COUNT(*) > 1
+          )
+      - id: credit_requests_updated_at_not_null
+        description: updated_at must not be null
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_credit_requests
+          WHERE updated_at IS NULL
+
+  - name: silver_documents
+    kind: documents
+    description: Curated policy documents for Qdrant vector indexing
+    checks:
+      - id: documents_not_empty
+        description: silver_documents must contain at least one row
+        sql: >
+          SELECT CASE WHEN COUNT(*) = 0 THEN 1 ELSE 0 END AS violation_count
+          FROM silver_documents
+      - id: documents_unique_id
+        description: document id must be unique
+        sql: >
+          SELECT COUNT(*) - COUNT(DISTINCT id) AS violation_count
+          FROM silver_documents
+      - id: documents_id_format
+        description: document id must match ^DOC-[A-Z0-9]+-[0-9]+$
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_documents
+          WHERE id IS NULL OR NOT regexp_matches(id, '^DOC-[A-Z0-9]+-[0-9]+$')
+      - id: documents_non_empty_title
+        description: title must be non-null and non-empty
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_documents
+          WHERE title IS NULL OR TRIM(title) = ''
+      - id: documents_non_empty_content
+        description: content must be non-null and non-empty
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_documents
+          WHERE content IS NULL OR TRIM(content) = ''
+      - id: documents_valid_min_role
+        description: min_role must be one of viewer, analyst, admin
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_documents
+          WHERE min_role IS NULL OR min_role NOT IN ('viewer', 'analyst', 'admin')
+      - id: documents_valid_category
+        description: category must be one of credit, order, data, ops, privacy, agent, vendor
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_documents
+          WHERE category IS NULL
+             OR category NOT IN ('credit', 'order', 'data', 'ops', 'privacy', 'agent', 'vendor')
+      - id: documents_non_empty_revision
+        description: revision hash must be non-null and non-empty
+        sql: >
+          SELECT COUNT(*) AS violation_count
+          FROM silver_documents
+          WHERE revision IS NULL OR TRIM(revision) = ''
