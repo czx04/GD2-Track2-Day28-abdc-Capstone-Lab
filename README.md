@@ -21,6 +21,8 @@ make verify
 | Qdrant | `127.0.0.1:28107` |
 | LiteLLM | `127.0.0.1:28108` |
 | Debezium Connect (CP2) | `127.0.0.1:28115` |
+| Airflow Webserver (CP3) | `127.0.0.1:28102` |
+| Pipeline API (CP3) | `127.0.0.1:28116` |
 
 `make up-core` và `make verify-core` kiểm tra Postgres, MinIO và Qdrant. Khi chưa có khóa mô hình chat, dùng `make verify-embedding` sau `make up` để kiểm thử đường embedding nội bộ. Dùng `make status` để xem trạng thái và `make stop` để dừng các dịch vụ, giữ nguyên dữ liệu.
 
@@ -34,6 +36,17 @@ make verify-cp2
 `make up-cp2` sinh dữ liệu với seed mặc định `28`, nạp CRM/ERP vào Postgres trước khi đăng ký Debezium, và khởi động Kafka Connect. Kafka dùng địa chỉ `kafka:9092` trong mạng Docker. Tài liệu chính sách đã sinh nằm ở `.work/cp2-data/28/documents.json` để CP3 nạp vào Qdrant.
 
 Để thử seed khác, dùng Postgres và Kafka mới rồi đặt cùng giá trị `DATA_SEED` khi chạy hai lệnh. Seed được nạp một lần để các lần khởi động tiếp theo giữ được những thay đổi nguồn. Lệnh kiểm thử đối chiếu checksum, kiểm tra đủ ba snapshot, đo lúc một cập nhật hạn mức xuất hiện trên Kafka, rồi khôi phục hạn mức nguồn. Kết quả đạt được lưu vào [evidence/cp2-cdc.txt](evidence/cp2-cdc.txt).
+
+## Chạy checkpoint CP3
+
+```bash
+make up-cp3
+make verify-cp3
+```
+
+`make up-cp3` (cũng là mục tiêu mặc định của `make up`) khởi động `vllm-embedding` và `litellm`, cấp phát virtual key `pipeline-embed` qua `litellm-keys-init`, build và chạy dịch vụ `pipeline` (`127.0.0.1:28116`), khởi tạo metadata Airflow rồi chạy `airflow-webserver` (`127.0.0.1:28102`) và `airflow-scheduler`.
+
+`make verify-cp3` kiểm chứng luồng CDC Lakehouse (`vin_cdc_lakehouse`), chặn vi phạm contract (HTTP 422 không retry và ghi quarantine), lan truyền xóa khách hàng, tính idempotent khi chạy lại Bronze, lập chỉ mục & lọc vai trò trên Qdrant (`vin_documents_qdrant`), cùng OpenLineage và Prometheus metrics. Kết quả đạt được lưu vào [evidence/cp3-lakehouse.txt](evidence/cp3-lakehouse.txt).
 
 ## Bài toán
 
