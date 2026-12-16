@@ -85,7 +85,7 @@ Khớp theo lịch sử `git log` và các Pull Request (`#1` → `#7`):
 
 | Thành viên | GitHub | Phần phụ trách & Commit tiêu biểu |
 |---|---|---|
-| Dư Văn Hùng | `czx04` | **CP1, CP2, CP5**: dựng hạ tầng lõi, sinh dữ liệu & Debezium CDC, Agent API, bộ nhớ Postgres, duyệt người (HITL), sandbox-runner; review & merge PR #1, #2, #3, #5 (`658ef90`, `9e87a14`, `759ef3e`). |
+| Dư Văn Hùng | `czx04` | **CP1, CP2, CP5, CP6**: dựng hạ tầng lõi, sinh dữ liệu & Debezium CDC, Agent API, bộ nhớ Postgres, duyệt người (HITL), sandbox-runner, Prometheus, SLO rules, Grafana & Langfuse (`658ef90`, `9e87a14`, `759ef3e`, `c9a858d`, `79dc416`); review & merge PR #1, #2, #3, #5. |
 | Lê Danh Giang (`2A202603912`) | `giangj` | **CP3**: xây dựng Pipeline Bronze/Silver/Gold, ODCS contracts, Airflow DAGs, lập chỉ mục Qdrant & OpenLineage; PR #4 (`caf805d`, `f0a4679`). |
 | Nguyễn Minh Thành | `Nguyen Minh Thanh` | **CP4**: triển khai JWT 2 lớp, 3 MCP server (`mcp-data`, `mcp-knowledge`, `mcp-actions`), tích hợp LiteLLM `/mcp` và A2A `research-agent`; PR #3 (`30da6b1`). |
-| Nguyễn Minh Quang | `QuangNEU` | **CP6 & CP7**: triển khai Prometheus, SLO rules, Grafana dashboard, Langfuse tracing (`d5dc2c0` PR #7); hoàn thiện bộ `make test`, kịch bản Load/Chaos, profile Qwen cục bộ và tổng hợp báo cáo. |
+| Nguyễn Minh Quang | `QuangNEU` | **CP7**: hoàn thiện bộ kiểm thử chấp nhận `make test`, chạy nghiệm thu 3 lần trên đủ 22 container, kịch bản Load/Chaos, cấu hình profile Qwen cục bộ, tổng hợp báo cáo và review/merge PR #7 (`d5dc2c0`). |
