@@ -15,3 +15,8 @@ Grafana provisioning: dashboard configuration contains 16 panels.
 LiteLLM completion traces 23
 Agent trace and spans f95e9daa09074e9ba169b7441d15a340 ['agent-chat', 'tool:get_lineage', 'tool:query_gold']
 Acceptance trace verification: 12 agent-chat sessions correlated with tool spans; credential scan passed.
+
+Pipeline alert test · 2026-12-16T12:59:55+00:00
+Prometheus: ScrapeDown for pipeline reached firing after stopping the service.
+Prometheus: pipeline target returned up and ScrapeDown cleared after restart.
+Grafana API loaded 16 panels; Prometheus returned a current series for 16 panels.
