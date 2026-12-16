@@ -7,11 +7,15 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from prometheus_client import Counter
 
 from auth import issue_token
 
 app = FastAPI(title="research-agent")
 TASKS: dict[str, dict[str, Any]] = {}
+TASK_COUNT = Counter("day28_a2a_tasks_total", "Terminal A2A tasks", ["outcome"])
+for outcome in ("completed", "failed"):
+    TASK_COUNT.labels(outcome)
 
 
 @app.get("/health")
@@ -244,4 +248,5 @@ async def a2a(request: Request) -> JSONResponse:
         result = _task(task_id, context_id, "completed", "Nghiên cứu hoàn tất.", artifacts)
     except RuntimeError as exc:
         result = _task(task_id, context_id, "failed", str(exc))
+    TASK_COUNT.labels(result["status"]["state"]).inc()
     return JSONResponse({"jsonrpc": "2.0", "id": request_id, "result": result})

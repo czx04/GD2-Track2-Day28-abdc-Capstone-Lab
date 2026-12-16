@@ -70,6 +70,14 @@ Agent API ở `127.0.0.1:28101`. Đăng nhập với tài khoản `analyst` ho�
 
 Sandbox chạy một container tạm cho mỗi lần tính toán. `GET /sandbox/probe` cho biết kernel và runtime thực tế. Xem yêu cầu và các ca kiểm tra ở [hợp đồng API](docs/API-SPEC.md) và [bộ chấp nhận](tests/ACCEPTANCE.md).
 
+## Chạy checkpoint CP6
+
+```bash
+make up
+```
+
+`make up` chạy đến CP6 và đợi Gold cùng tài liệu chính sách sẵn sàng. Grafana ở cổng `28105`, Prometheus ở `28106`, Langfuse ở `28109`. Các cổng bind vào `127.0.0.1`. Xem [cấu hình quan sát](infra/observability/README.md) để mở dashboard và xem trace.
+
 ## Bài toán
 
 Một nhà phân phối thiết bị văn phòng cần trợ lý trả lời bằng tiếng Việt về khách hàng, đơn hàng, hạn mức tín dụng và chính sách nội bộ; được phép đề xuất **nâng hạn mức** nhưng chỉ ghi vào ERP sau khi người có quyền duyệt. Mọi câu trả lời phải đi qua dữ liệu thật của hệ thống (CRM/ERP -> CDC -> lakehouse Gold), có phân quyền, có vết (trace) và đo được (metrics).

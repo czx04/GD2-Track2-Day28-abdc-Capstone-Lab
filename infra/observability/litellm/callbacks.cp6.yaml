@@ -1,0 +1,5 @@
+litellm_settings:
+  callbacks:
+    - prometheus
+    - cp6_langfuse.callback
+  require_auth_for_metrics_endpoint: false

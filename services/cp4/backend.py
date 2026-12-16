@@ -17,6 +17,7 @@ from auth import (
     require_tool_role,
     verify_secret,
 )
+from telemetry import chat_trace, tool_span
 
 SERVER_URLS = {
     "describe_dataset": os.getenv("MCP_DATA_URL", "http://mcp-data:8000"),
@@ -174,8 +175,16 @@ async def _call_tool(tool: str, args: dict[str, Any], bearer: str, *, approved: 
 
 async def _call_agent_tool(tool: str, args: dict[str, Any], bearer: str, *, approved: bool = False) -> Any:
     claims = authenticate_header(bearer)
-    require_tool_role(tool, claims["role"])
-    return await _call_tool(tool, args, bearer, approved=approved)
+    with tool_span(tool, claims["role"]) as span:
+        require_tool_role(tool, claims["role"])
+        result = await _call_tool(tool, args, bearer, approved=approved)
+        if isinstance(result, dict) and (
+            result.get("isError")
+            or tool == "run_python" and result.get("exit_code") != 0
+            or tool == "ask_research_agent" and (result.get("status") or {}).get("state") == "failed"
+        ):
+            span.fail()
+        return result
 
 
 def _agent(request: Request):
@@ -192,15 +201,17 @@ async def chat(body: ChatRequest, request: Request) -> dict[str, Any]:
     if not body.message.strip():
         raise HTTPException(status_code=422, detail="Message must not be blank")
     thread_id = body.thread_id or str(uuid.uuid4())
-    return await _agent(request).chat(body.message, thread_id, claims, authorization)
+    async with chat_trace(claims["sub"], thread_id):
+        return await _agent(request).chat(body.message, thread_id, claims, authorization)
 
 
 @app.post("/chat/resume")
 async def resume(body: ResumeRequest, request: Request) -> dict[str, Any]:
     authorization = request.headers.get("authorization")
     claims = authenticate_header(authorization)
-    require_tool_role("create_credit_request", claims["role"])
-    return await _agent(request).resume(body.thread_id, body.approve, claims, authorization)
+    async with chat_trace(claims["sub"], body.thread_id):
+        require_tool_role("create_credit_request", claims["role"])
+        return await _agent(request).resume(body.thread_id, body.approve, claims, authorization)
 
 
 @app.get("/threads/{thread_id}")
