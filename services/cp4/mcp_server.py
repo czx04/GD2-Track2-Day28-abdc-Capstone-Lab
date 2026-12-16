@@ -11,7 +11,14 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from psycopg.rows import dict_row
 
-from auth import ROLE_LEVEL, authenticate_header, require_tool_role
+from auth import (
+    ROLE_LEVEL,
+    approval_required,
+    authenticate_header,
+    credit_approval_signature,
+    require_tool_role,
+    verify_secret,
+)
 
 SERVICE = os.getenv("SERVICE_NAME", "mcp-data")
 DATABASE_URL = os.getenv("DATABASE_URL", "")
@@ -153,7 +160,14 @@ def _pipeline_request(path: str, params: dict[str, Any] | None = None) -> dict[s
 
 def get_lineage(args: dict[str, Any], claims: dict[str, Any]) -> dict[str, Any]:
     limit = _validate_limit(args.get("limit"), default=20, maximum=100)
-    return _pipeline_request("/lineage/events", {"limit": limit})
+    history = _pipeline_request("/lineage/events", {"limit": limit})
+    try:
+        publication = _pipeline_request("/publication")
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        publication = None
+    return {**history, "publication": publication}
 
 
 def _qdrant_headers() -> dict[str, str]:
@@ -349,7 +363,7 @@ TOOL_DEFINITIONS: dict[str, dict[str, Any]] = {
             },
         },
         "get_lineage": {
-            "description": "Read recent data pipeline lineage events.",
+            "description": "Read recent pipeline lineage and the run that published current Gold.",
             "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}},
         },
     },
@@ -458,6 +472,10 @@ async def mcp(request: Request) -> Response:
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             raise HTTPException(status_code=400, detail="Tool arguments must be an object")
+        if tool_name == "create_credit_request" and approval_required():
+            signature = credit_approval_signature(request.headers["authorization"], arguments)
+            if not verify_secret(request.headers.get("x-credit-approval", ""), signature):
+                raise HTTPException(status_code=403, detail="Approved credit request signature required")
         try:
             result_value = HANDLERS[tool_name](arguments, claims)
         except ValueError as exc:

@@ -638,10 +638,29 @@ def verify_observability(pipe_hdrs: dict[str, str], report) -> None:
     )
 
 
+def wait_for_first_publication(af_hdrs: dict[str, str], pipe_hdrs: dict[str, str]) -> None:
+    if get_publication(pipe_hdrs)[0] != 200:
+        run, _ = trigger_and_wait_dag_run("vin_cdc_lakehouse", af_hdrs, prefix="bootstrap", timeout=300)
+        check(run.get("state") == "success" and get_publication(pipe_hdrs)[0] == 200,
+              "Airflow did not finish the first Gold publication")
+
+    q_headers = {"api-key": secret("QDRANT_API_KEY")}
+
+    def docs_ready() -> bool:
+        status, data = request_json(f"{QDRANT}/collections/docs", headers=q_headers, expected=(200, 404))
+        return status == 200 and data["result"]["points_count"] > 0
+
+    if not docs_ready():
+        run, _ = trigger_and_wait_dag_run("vin_documents_qdrant", af_hdrs, prefix="bootstrap", timeout=300)
+        check(run.get("state") == "success" and docs_ready(), "Airflow did not finish the first document index")
+    print("Gold and Qdrant policy documents are ready.", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Verify CP3 Lakehouse, Airflow, Contracts, Qdrant, and Lineage.")
     parser.add_argument("--seed", type=int, default=28)
-    _ = parser.parse_args()
+    parser.add_argument("--ready-only", action="store_true", help="Ensure Gold and Qdrant have initial data")
+    args = parser.parse_args()
 
     lines: list[str] = []
 
@@ -649,13 +668,17 @@ def main() -> None:
         print(line, flush=True)
         lines.append(line)
 
-    report(f"CP3 · {datetime.now(timezone.utc).isoformat(timespec='seconds')}")
     wait_for_services()
 
     af_hdrs = airflow_headers()
     pipe_hdrs = pipeline_headers()
     for dag_id in ("vin_cdc_lakehouse", "vin_documents_qdrant"):
         wait_dag_unpaused(dag_id, af_hdrs)
+    if args.ready_only:
+        wait_for_first_publication(af_hdrs, pipe_hdrs)
+        return
+
+    report(f"CP3 · {datetime.now(timezone.utc).isoformat(timespec='seconds')}")
     report("Airflow: DAGs vin_cdc_lakehouse and vin_documents_qdrant registered and unpaused")
 
     verify_cdc_and_contracts(af_hdrs, pipe_hdrs, report)

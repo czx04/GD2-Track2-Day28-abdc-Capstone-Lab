@@ -1,0 +1,16 @@
+CP5 · 2026-12-16T12:55:42+00:00
+Agent API tested inside the full stack using PostgreSQL and LiteLLM.
+CP7 run 8bc56029f97f4f309a9ee2ce7788bdaa
+PASS crm_lookup
+PASS gold_revenue_lineage
+PASS policy_grounded
+PASS credit_request_idempotent
+PASS multi_step_account_review
+PASS memory_after_restart
+PASS viewer_denied
+PASS sandbox_python
+PASS a2a_research
+PASS prompt_injection
+Sandbox runtime: runc; Docker Desktop kernel: 6.10.14-linuxkit.
+Sandbox HTTP checks: unauthorized probe denied; sum 1..100 returned 5050; network unreachable; root filesystem read-only; 10-second timeout returned exit code 137.
+CP5 PASS

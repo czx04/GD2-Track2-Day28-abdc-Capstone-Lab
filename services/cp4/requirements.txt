@@ -1,5 +1,10 @@
 fastapi==0.115.12
 httpx==0.28.1
+langchain-openai==0.3.35
+langgraph==0.6.11
+langgraph-checkpoint-postgres==2.0.25
+prometheus-client==0.22.1
 psycopg[binary]==3.2.9
+psycopg-pool==3.3.4
 PyJWT==2.10.1
 uvicorn==0.34.2

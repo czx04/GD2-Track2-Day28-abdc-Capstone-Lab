@@ -1,0 +1,40 @@
+services:
+  mcp-actions:
+    environment:
+      CREDIT_APPROVAL_REQUIRED: "1"
+
+  agent-api:
+    environment:
+      CREDIT_APPROVAL_REQUIRED: "1"
+      AGENT_DATABASE_URL: postgresql://agent_state:${AGENT_DB_PASSWORD:?Set AGENT_DB_PASSWORD}@postgres:5432/agent
+      LITELLM_URL: http://litellm:4000
+      SANDBOX_URL: http://sandbox-runner:8000
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:?Set SANDBOX_TOKEN}
+    networks: [agents-net, core-net, sandbox-net]
+    depends_on:
+      sandbox-runner:
+        condition: service_healthy
+    mem_limit: 512m
+
+  sandbox-runner:
+    build:
+      context: ./services/sandbox
+    profiles: [cp5]
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:?Set SANDBOX_TOKEN}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [sandbox-net]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5).close()"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+
+networks:
+  sandbox-net:
+    internal: true

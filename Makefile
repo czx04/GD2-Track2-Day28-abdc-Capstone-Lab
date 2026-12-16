@@ -1,11 +1,14 @@
 .DEFAULT_GOAL := up
 
-COMPOSE = docker compose --profile core --profile data -f compose.yaml -f compose.postgres.yaml -f compose.storage.yaml -f compose.models.yaml -f compose.cdc.yaml -f compose.lakehouse.yaml -f compose.cp4.yaml
+COMPOSE_BASE = docker compose --profile core --profile data -f compose.yaml -f compose.postgres.yaml -f compose.storage.yaml -f compose.models.yaml -f compose.cdc.yaml -f compose.lakehouse.yaml -f compose.cp4.yaml
+COMPOSE = $(COMPOSE_BASE)
+COMPOSE_CP5 = $(COMPOSE_BASE) -f compose.cp5.yaml --profile cp4 --profile cp5
+GATEWAY_SERVICES = mcp-data mcp-knowledge mcp-actions research-agent agent-api
 DATA_SEED ?= 28
 export DATA_SEED
 DATA_DIR = .work/cp2-data/$(DATA_SEED)
 
-.PHONY: init-env models up up-core up-cp2 up-cp3 up-cp4 verify verify-core verify-embedding verify-cp2 verify-cp3 verify-cp4 test-cp4 status stop
+.PHONY: init-env models up up-core up-cp2 up-cp3 up-cp4 up-cp5 gateway-keys sandbox-image verify verify-core verify-embedding verify-cp2 verify-cp3 verify-cp4 test-cp4 status stop
 
 init-env:
 	sh scripts/init-env.sh
@@ -30,12 +33,21 @@ up-cp3: up-cp2 models
 	$(COMPOSE) run --rm --no-deps airflow-init
 	$(COMPOSE) up -d --wait --wait-timeout 300 airflow-webserver airflow-scheduler
 
-up: up-cp3
+up: up-cp5
 
-up-cp4: up-cp3
-	$(COMPOSE) up -d --force-recreate --no-deps --wait --wait-timeout 300 litellm
+gateway-keys: up-cp3
 	python3 scripts/init-cp4-keys.py
-	$(COMPOSE) --profile cp4 up -d --build --wait --wait-timeout 300 mcp-data mcp-knowledge mcp-actions research-agent agent-api
+
+up-cp4: gateway-keys
+	$(COMPOSE) --profile cp4 up -d --build --wait --wait-timeout 300 $(GATEWAY_SERVICES)
+
+sandbox-image:
+	docker image inspect python:3.12-alpine >/dev/null 2>&1 || docker pull python:3.12-alpine
+
+up-cp5: COMPOSE = $(COMPOSE_CP5)
+up-cp5: gateway-keys sandbox-image
+	python3 scripts/verify-cp3.py --ready-only
+	$(COMPOSE_CP5) up -d --build --wait --wait-timeout 300 sandbox-runner $(GATEWAY_SERVICES)
 
 verify:
 	python3 scripts/verify-cp1.py
@@ -59,7 +71,7 @@ test-cp4:
 	$(COMPOSE) --profile cp4 run --build --rm --no-deps mcp-data python -m unittest -v test_auth
 
 status:
-	$(COMPOSE) --profile cp4 ps -a
+	$(COMPOSE_CP5) ps -a
 
 stop:
-	$(COMPOSE) --profile cp4 stop
+	$(COMPOSE_CP5) stop
