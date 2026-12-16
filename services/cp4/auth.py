@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import json
 import os
 import secrets
 import time
@@ -19,6 +22,7 @@ TOOL_ROLES = {
     "get_document": {"viewer", "analyst", "admin", "research"},
     "create_credit_request": {"analyst", "admin"},
     "ask_research_agent": {"analyst", "admin"},
+    "run_python": {"viewer", "analyst", "admin"},
 }
 
 
@@ -72,4 +76,17 @@ def require_tool_role(tool: str, role: str) -> None:
 
 
 def verify_secret(candidate: str, expected: str | None) -> bool:
-    return bool(expected) and secrets.compare_digest(candidate, expected)
+    return bool(expected) and secrets.compare_digest(candidate.encode(), expected.encode())
+
+
+def approval_required() -> bool:
+    return os.getenv("CREDIT_APPROVAL_REQUIRED") == "1"
+
+
+def credit_approval_signature(authorization: str, arguments: dict[str, Any]) -> str:
+    message = json.dumps(
+        ["credit-request-approval", authorization, arguments],
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return hmac.new(os.environ["JWT_SECRET"].encode(), message, hashlib.sha256).hexdigest()

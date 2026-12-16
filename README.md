@@ -2,18 +2,18 @@
 
 Nhóm 3–6 người dựng lại **toàn bộ** một nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop, rồi nộp **link repo công khai** lên LMS.
 
-Repo đã triển khai hạ tầng lõi CP1, dữ liệu và CDC của CP2, Lakehouse và Airflow của CP3 cùng gateway, MCP và A2A của CP4. Đặc tả, pseudocode và các case chấp nhận bên dưới vẫn là hướng dẫn cho toàn bộ capstone.
+Stack gồm hạ tầng lõi CP1, dữ liệu và CDC của CP2, Lakehouse và Airflow của CP3, gateway/MCP/A2A của CP4 và hội thoại có bộ nhớ, bước duyệt và sandbox của CP5.
 
 ## Chạy checkpoint CP1
 
 Mở Docker Desktop. Để kiểm thử chat qua alias `llm`, tạo `.llm.env` trong thư mục repo với quyền `600` và đặt `LLM_API_KEY` của nhà cung cấp bạn dùng. Mặc định LiteLLM gọi DeepSeek API với `LLM_MODEL=deepseek/deepseek-flash`, hiện trỏ đến DeepSeek V4.1 Flash 1214. Nếu dùng key OpenRouter, đặt thêm `LLM_MODEL=openrouter/deepseek/deepseek-v4.1-flash-1214` trong cùng file. Giữ file trên máy.
 
 ```bash
-make up
+make up-cp3
 make verify
 ```
 
-`make up` tự sinh bí mật nội bộ trong `.env`, tải mô hình embedding vào `models/` trong lần đầu và chờ các dịch vụ sẵn sàng. `make verify` chạy kiểm tra CP1, tạo một virtual key tạm có ngân sách 0,50 USD, thu hồi key sau khi kiểm tra và ghi kết quả đạt vào [evidence/cp1-core.txt](evidence/cp1-core.txt).
+`make up-cp3` tự sinh bí mật nội bộ trong `.env`, tải mô hình embedding vào `models/` trong lần đầu và chờ các dịch vụ sẵn sàng. `make verify` chạy kiểm tra CP1, tạo một virtual key tạm có ngân sách 0,50 USD, thu hồi key sau khi kiểm tra và ghi kết quả đạt vào [evidence/cp1-core.txt](evidence/cp1-core.txt).
 
 | Dịch vụ | Địa chỉ từ máy |
 |---|---|
@@ -44,7 +44,7 @@ make up-cp3
 make verify-cp3
 ```
 
-`make up-cp3` (cũng là mục tiêu mặc định của `make up`) khởi động `vllm-embedding` và `litellm`, cấp phát virtual key `pipeline-embed` qua `litellm-keys-init`, build và chạy dịch vụ `pipeline` (`127.0.0.1:28116`), khởi tạo metadata Airflow rồi chạy `airflow-webserver` (`127.0.0.1:28102`) và `airflow-scheduler`.
+`make up-cp3` khởi động `vllm-embedding` và `litellm`, cấp phát virtual key `pipeline-embed` qua `litellm-keys-init`, build và chạy dịch vụ `pipeline` (`127.0.0.1:28116`), khởi tạo metadata Airflow rồi chạy `airflow-webserver` (`127.0.0.1:28102`) và `airflow-scheduler`.
 
 `make verify-cp3` kiểm chứng luồng CDC Lakehouse (`vin_cdc_lakehouse`), chặn vi phạm contract (HTTP 422 không retry và ghi quarantine), lan truyền xóa khách hàng, tính idempotent khi chạy lại Bronze, lập chỉ mục & lọc vai trò trên Qdrant (`vin_documents_qdrant`), cùng OpenLineage và Prometheus metrics. Kết quả đạt được lưu vào [evidence/cp3-lakehouse.txt](evidence/cp3-lakehouse.txt).
 
@@ -59,6 +59,16 @@ make verify-cp4
 `make up-cp4` khởi động stack đến CP3, cấp hai virtual key LiteLLM có ngân sách riêng cho agent-api và research-agent, rồi chạy `agent-api`, ba MCP server và `research-agent`. Các key nằm trong `.work/cp4-secrets/` với quyền hạn chế. Các cổng MCP, A2A và backend chỉ bind vào `127.0.0.1`.
 
 `make verify-cp4` kiểm tra việc chuyển JWT qua LiteLLM, phân quyền ở backend lẫn MCP, truy vấn Gold đã công bố, tra tài liệu Qdrant, tính idempotent và một tác vụ research hoàn tất có trích nguồn. Tác vụ research cần mô hình chat theo hướng dẫn CP1. Kết quả đạt được ghi vào [evidence/cp4-gateway-mcp-a2a.txt](evidence/cp4-gateway-mcp-a2a.txt).
+
+## Chạy checkpoint CP5
+
+```bash
+make up-cp5
+```
+
+Agent API ở `127.0.0.1:28101`. Đăng nhập với tài khoản `analyst` hoặc `viewer` và mật khẩu tương ứng trong `.env`. Dùng `POST /chat` với JWT và giữ `thread_id` để tiếp tục hội thoại. Khi nhận `approval_required`, tài khoản analyst đã mở yêu cầu gửi quyết định qua `POST /chat/resume`. Ở chế độ CP5, MCP actions yêu cầu xác nhận có chữ ký từ Agent API cho mọi lệnh ghi.
+
+Sandbox chạy một container tạm cho mỗi lần tính toán. `GET /sandbox/probe` cho biết kernel và runtime thực tế. Xem yêu cầu và các ca kiểm tra ở [hợp đồng API](docs/API-SPEC.md) và [bộ chấp nhận](tests/ACCEPTANCE.md).
 
 ## Bài toán
 

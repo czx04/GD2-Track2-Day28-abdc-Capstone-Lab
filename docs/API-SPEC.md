@@ -47,6 +47,8 @@ Tài liệu có `min_role`: người gọi chỉ thấy tài liệu có `min_rol
 
 Docstring mỗi tool là hợp đồng với mô hình: viết rõ khi nào dùng, tham số, quyền.
 
+`get_lineage` trả sự kiện gần đây và `publication` của Gold đang phục vụ, gồm `gold_version` và `run_id`. Trong CP5 trở lên, Agent API ký lệnh ghi sau khi người dùng duyệt qua `/chat/resume`. MCP actions kiểm tra chữ ký trước khi chạy lệnh.
+
 ## pipeline (28116, bearer `PIPELINE_TOKEN`)
 
 `POST /steps/{bronze|silver|contract|gold|publish|docs_bronze|docs_silver|docs_contract|docs_embed}` body `{airflow_run_id}` -> JSON có `changed: bool` (bước `bronze` trả `changed=false` khi không có sự kiện mới, DAG dừng sớm); 422 khi vi phạm contract.

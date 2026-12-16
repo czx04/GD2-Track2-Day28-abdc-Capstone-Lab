@@ -1,12 +1,22 @@
 import os
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
-from auth import decode_token, issue_token, require_tool_role, verify_secret
+from auth import (
+    approval_required,
+    authenticate_header,
+    credit_approval_signature,
+    issue_token,
+    require_tool_role,
+    verify_secret,
+)
 
 SERVER_URLS = {
     "describe_dataset": os.getenv("MCP_DATA_URL", "http://mcp-data:8000"),
@@ -18,6 +28,8 @@ SERVER_URLS = {
     "get_document": os.getenv("MCP_KNOWLEDGE_URL", "http://mcp-knowledge:8000"),
     "create_credit_request": os.getenv("MCP_ACTIONS_URL", "http://mcp-actions:8000"),
 }
+
+
 class LoginRequest(BaseModel):
     username: str
     password: str
@@ -28,12 +40,46 @@ class ToolCallRequest(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
 
 
-app = FastAPI(title="agent-api")
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=16000)
+    thread_id: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[\w.-]+$")
+
+
+class ResumeRequest(BaseModel):
+    thread_id: str = Field(min_length=1, max_length=128, pattern=r"^[\w.-]+$")
+    approve: bool = Field(strict=True)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    dsn = os.getenv("AGENT_DATABASE_URL")
+    app.state.agent = None
+    if not dsn:
+        yield
+        return
+
+    from chat_agent import ChatAgent
+
+    agent = ChatAgent(call_tool=_call_agent_tool, postgres_dsn=dsn)
+    try:
+        await agent.start()
+        app.state.agent = agent
+        yield
+    finally:
+        await agent.close()
+
+
+app = FastAPI(title="agent-api", lifespan=lifespan)
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/metrics")
+def metrics() -> Response:
+    return Response(generate_latest(), headers={"Content-Type": CONTENT_TYPE_LATEST})
 
 
 @app.post("/auth/login")
@@ -47,7 +93,29 @@ def login(body: LoginRequest) -> dict[str, str]:
     return {"access_token": token, "token_type": "bearer", "role": body.username}
 
 
-async def _call_tool(tool: str, args: dict[str, Any], bearer: str) -> Any:
+async def _sandbox_request(method: str, endpoint: str, payload: dict[str, Any] | None = None) -> Any:
+    url = os.getenv("SANDBOX_URL", "http://sandbox-runner:8000").rstrip("/")
+    token = os.getenv("SANDBOX_TOKEN")
+    if not token:
+        raise HTTPException(status_code=503, detail="Sandbox unavailable")
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.request(
+                method, f"{url}{endpoint}", headers={"Authorization": f"Bearer {token}"}, json=payload
+            )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 422:
+            raise HTTPException(status_code=422, detail="Invalid sandbox input") from exc
+        raise HTTPException(status_code=502, detail="Sandbox request failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Sandbox unavailable") from exc
+    return response.json()
+
+
+async def _call_tool(tool: str, args: dict[str, Any], bearer: str, *, approved: bool = False) -> Any:
+    if tool == "run_python":
+        return await _sandbox_request("POST", "/run", args)
     if tool == "ask_research_agent":
         url = os.getenv("RESEARCH_AGENT_URL", "http://research-agent:8000")
         payload = {
@@ -73,6 +141,10 @@ async def _call_tool(tool: str, args: dict[str, Any], bearer: str) -> Any:
             "params": {"name": tool, "arguments": args},
         }
         headers = {"Authorization": bearer}
+        if tool == "create_credit_request" and approval_required():
+            if not approved:
+                raise HTTPException(status_code=403, detail="Use chat and approve the pending credit request")
+            headers["X-Credit-Approval"] = credit_approval_signature(bearer, args)
 
     try:
         endpoint = "/" if tool == "ask_research_agent" else "/mcp"
@@ -100,12 +172,54 @@ async def _call_tool(tool: str, args: dict[str, Any], bearer: str) -> Any:
     return result
 
 
+async def _call_agent_tool(tool: str, args: dict[str, Any], bearer: str, *, approved: bool = False) -> Any:
+    claims = authenticate_header(bearer)
+    require_tool_role(tool, claims["role"])
+    return await _call_tool(tool, args, bearer, approved=approved)
+
+
+def _agent(request: Request):
+    agent = request.app.state.agent
+    if agent is None:
+        raise HTTPException(status_code=503, detail="Chat unavailable in this checkpoint")
+    return agent
+
+
+@app.post("/chat")
+async def chat(body: ChatRequest, request: Request) -> dict[str, Any]:
+    authorization = request.headers.get("authorization")
+    claims = authenticate_header(authorization)
+    if not body.message.strip():
+        raise HTTPException(status_code=422, detail="Message must not be blank")
+    thread_id = body.thread_id or str(uuid.uuid4())
+    return await _agent(request).chat(body.message, thread_id, claims, authorization)
+
+
+@app.post("/chat/resume")
+async def resume(body: ResumeRequest, request: Request) -> dict[str, Any]:
+    authorization = request.headers.get("authorization")
+    claims = authenticate_header(authorization)
+    require_tool_role("create_credit_request", claims["role"])
+    return await _agent(request).resume(body.thread_id, body.approve, claims, authorization)
+
+
+@app.get("/threads/{thread_id}")
+async def get_thread(thread_id: str, request: Request) -> dict[str, Any]:
+    claims = authenticate_header(request.headers.get("authorization"))
+    return await _agent(request).get_thread(thread_id, claims)
+
+
 @app.post("/tools/call")
 async def tools_call(body: ToolCallRequest, request: Request) -> dict[str, Any]:
-    authorization = request.headers.get("authorization", "")
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Bearer token required")
-    claims = decode_token(authorization[7:])
+    authorization = request.headers.get("authorization")
+    claims = authenticate_header(authorization)
     require_tool_role(body.tool, claims["role"])
     result = await _call_tool(body.tool, body.args, authorization)
     return {"tool": body.tool, "result": result}
+
+
+@app.get("/sandbox/probe")
+async def sandbox_probe(request: Request) -> dict[str, Any]:
+    claims = authenticate_header(request.headers.get("authorization"))
+    require_tool_role("run_python", claims["role"])
+    return await _sandbox_request("GET", "/probe")
