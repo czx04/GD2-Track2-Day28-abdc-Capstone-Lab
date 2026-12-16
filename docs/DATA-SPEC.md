@@ -32,6 +32,10 @@ Bắt buộc có nội dung để trả lời các case chấp nhận (nhóm t�
 
 `confirmed_total_vnd` = tổng `amount_vnd` của các đơn đã xác nhận. **Nhóm tự chọn định nghĩa** (đơn `confirmed` hay `confirmed`+`paid`): ghi rõ định nghĩa trong `docs/` của repo nhóm; bộ chấp nhận so với chính API của hệ thống nhóm (giá trị đọc qua `query_gold`) và so với SQL trực tiếp trên Silver. Định nghĩa nào cũng được miễn **nhất quán** giữa Gold, `serving.account_features` và câu trả lời của agent.
 
+**Định nghĩa áp dụng của nhóm (nhất quán xuyên suốt Gold, `serving.account_features` và agent):**
+- `confirmed_order_count` và `confirmed_total_vnd` tính trên các đơn hàng có `status IN ('confirmed', 'paid')`.
+- `open_request_count` đếm các yêu cầu hạn mức tín dụng có `status = 'submitted'`.
+
 ## Data contract (YAML, kiểu ODCS)
 
 Mỗi kiểm tra là một câu SQL trả **số dòng vi phạm** (0 = đạt). Tối thiểu 15 kiểm tra trên Silver: id duy nhất, chuỗi không rỗng, miền giá trị (status/segment), số không âm, **trần hạn mức theo phân khúc**, khóa ngoại tồn tại, bảng không rỗng, tài liệu đủ trường và `min_role` hợp lệ. Vi phạm -> bước `contract` trả HTTP 422 -> task Airflow fail **không retry** -> Gold không công bố.

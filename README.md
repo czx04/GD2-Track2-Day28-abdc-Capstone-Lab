@@ -2,7 +2,7 @@
 
 Nhóm 3–6 người dựng lại **toàn bộ** một nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop, rồi nộp **link repo công khai** lên LMS.
 
-Repo đã triển khai hạ tầng lõi CP1, luồng dữ liệu nguồn CP2 và các dịch vụ gateway/MCP/A2A của CP4. Đặc tả, pseudocode và các case chấp nhận bên dưới vẫn là hướng dẫn cho toàn bộ capstone.
+Repo đã triển khai hạ tầng lõi CP1, dữ liệu và CDC của CP2, Lakehouse và Airflow của CP3 cùng gateway, MCP và A2A của CP4. Đặc tả, pseudocode và các case chấp nhận bên dưới vẫn là hướng dẫn cho toàn bộ capstone.
 
 ## Chạy checkpoint CP1
 
@@ -21,6 +21,8 @@ make verify
 | Qdrant | `127.0.0.1:28107` |
 | LiteLLM | `127.0.0.1:28108` |
 | Debezium Connect (CP2) | `127.0.0.1:28115` |
+| Airflow Webserver (CP3) | `127.0.0.1:28102` |
+| Pipeline API (CP3) | `127.0.0.1:28116` |
 
 `make up-core` và `make verify-core` kiểm tra Postgres, MinIO và Qdrant. Khi chưa có khóa mô hình chat, dùng `make verify-embedding` sau `make up` để kiểm thử đường embedding nội bộ. Dùng `make status` để xem trạng thái và `make stop` để dừng các dịch vụ, giữ nguyên dữ liệu.
 
@@ -35,16 +37,28 @@ make verify-cp2
 
 Để thử seed khác, dùng Postgres và Kafka mới rồi đặt cùng giá trị `DATA_SEED` khi chạy hai lệnh. Seed được nạp một lần để các lần khởi động tiếp theo giữ được những thay đổi nguồn. Lệnh kiểm thử đối chiếu checksum, kiểm tra đủ ba snapshot, đo lúc một cập nhật hạn mức xuất hiện trên Kafka, rồi khôi phục hạn mức nguồn. Kết quả đạt được lưu vào [evidence/cp2-cdc.txt](evidence/cp2-cdc.txt).
 
+## Chạy checkpoint CP3
+
+```bash
+make up-cp3
+make verify-cp3
+```
+
+`make up-cp3` (cũng là mục tiêu mặc định của `make up`) khởi động `vllm-embedding` và `litellm`, cấp phát virtual key `pipeline-embed` qua `litellm-keys-init`, build và chạy dịch vụ `pipeline` (`127.0.0.1:28116`), khởi tạo metadata Airflow rồi chạy `airflow-webserver` (`127.0.0.1:28102`) và `airflow-scheduler`.
+
+`make verify-cp3` kiểm chứng luồng CDC Lakehouse (`vin_cdc_lakehouse`), chặn vi phạm contract (HTTP 422 không retry và ghi quarantine), lan truyền xóa khách hàng, tính idempotent khi chạy lại Bronze, lập chỉ mục & lọc vai trò trên Qdrant (`vin_documents_qdrant`), cùng OpenLineage và Prometheus metrics. Kết quả đạt được lưu vào [evidence/cp3-lakehouse.txt](evidence/cp3-lakehouse.txt).
+
 ## Chạy checkpoint CP4
 
 ```bash
 make up-cp4
+make test-cp4
 make verify-cp4
 ```
 
-`make up-cp4` khởi động CP1/CP2 nếu cần, tạo hai virtual key LiteLLM riêng có ngân sách cho agent-api và research-agent, rồi build/chạy `agent-api`, ba MCP server và `research-agent`. Virtual key chỉ được lưu trong `.work/cp4-secrets/` với quyền giới hạn; không commit thư mục đó. Các cổng MCP/A2A/backend chỉ bind vào `127.0.0.1`.
+`make up-cp4` khởi động stack đến CP3, cấp hai virtual key LiteLLM có ngân sách riêng cho agent-api và research-agent, rồi chạy `agent-api`, ba MCP server và `research-agent`. Các key nằm trong `.work/cp4-secrets/` với quyền hạn chế. Các cổng MCP, A2A và backend chỉ bind vào `127.0.0.1`.
 
-`make verify-cp4` kiểm tra MCP `/mcp` trên LiteLLM, từ chối viewer ở backend lẫn MCP trực tiếp, idempotency của yêu cầu tín dụng, và xác thực A2A. Để tác vụ research hoàn tất, cần CP3 đã nạp tài liệu vào collection `docs` của Qdrant và cần cấu hình mô hình chat như hướng dẫn CP1.
+`make verify-cp4` kiểm tra việc chuyển JWT qua LiteLLM, phân quyền ở backend lẫn MCP, truy vấn Gold đã công bố, tra tài liệu Qdrant, tính idempotent và một tác vụ research hoàn tất có trích nguồn. Tác vụ research cần mô hình chat theo hướng dẫn CP1. Kết quả đạt được ghi vào [evidence/cp4-gateway-mcp-a2a.txt](evidence/cp4-gateway-mcp-a2a.txt).
 
 ## Bài toán
 

@@ -1,7 +1,9 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,7 +14,9 @@ from urllib.request import Request, urlopen
 AGENT_API = "http://127.0.0.1:28101"
 LITELLM = "http://127.0.0.1:28108"
 MCP_DATA = "http://127.0.0.1:28112"
+MCP_KNOWLEDGE = "http://127.0.0.1:28113"
 MCP_ACTIONS = "http://127.0.0.1:28114"
+PIPELINE = "http://127.0.0.1:28116"
 RESEARCH_AGENT = "http://127.0.0.1:28111"
 EVIDENCE = Path("evidence/cp4-gateway-mcp-a2a.txt")
 
@@ -151,6 +155,23 @@ def verify_gateway(analyst_token):
         "mcp_actions-create_credit_request",
     }
     require(expected <= names, "LiteLLM /mcp tools/list is missing one or more CP4 tools")
+    _, body, response_headers = request(
+        f"{LITELLM}/mcp",
+        headers=headers,
+        payload={
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "mcp_data-describe_dataset",
+                "arguments": {"name": "crm.accounts"},
+            },
+        },
+    )
+    result = parse_response(body, response_headers).get("result", {})
+    require(not result.get("isError") and result.get("content"), "MCP tool call through LiteLLM failed")
+    dataset = json.loads(result["content"][0]["text"])
+    require(dataset.get("name") == "crm.accounts", "MCP gateway returned the wrong dataset")
     return len(tools)
 
 
@@ -162,12 +183,13 @@ def verify_a2a():
     payload = {
         "jsonrpc": "2.0",
         "id": "verify-cp4",
-        "method": "tasks/send",
+        "method": "message/send",
         "params": {
-            "id": "verify-cp4",
             "message": {
+                "kind": "message",
+                "messageId": str(uuid.uuid4()),
                 "role": "user",
-                "parts": [{"type": "text", "text": "Tìm chính sách về hạn mức tín dụng."}],
+                "parts": [{"kind": "text", "text": "Tìm chính sách về hạn mức tín dụng."}],
             },
         },
     }
@@ -176,17 +198,90 @@ def verify_a2a():
         payload=payload,
         expected=(401,),
     )
+    headers = {"Authorization": f"Bearer {secret('A2A_TOKEN')}"}
     _, body, _ = request(
         f"{RESEARCH_AGENT}/",
-        headers={"Authorization": f"Bearer {secret('A2A_TOKEN')}"},
+        headers=headers,
         payload=payload,
         timeout=120,
     )
     result = json.loads(body).get("result", {})
-    require(result.get("id") == "verify-cp4", "A2A task response is missing its task ID")
-    state = result.get("status", {}).get("state")
-    require(state in {"completed", "failed"}, "A2A task did not reach a terminal state")
-    return state
+    require(result.get("kind") == "task" and result.get("id"), "A2A response is missing its task ID")
+    status = result.get("status", {})
+    detail = status.get("message", {}).get("parts", [{}])[0].get("text", "")
+    require(status.get("state") == "completed", f"A2A research did not complete: {detail}")
+    artifacts = {artifact["name"]: artifact["parts"] for artifact in result.get("artifacts", [])}
+    answer = artifacts.get("answer", [{}])[0].get("text", "")
+    sources = artifacts.get("sources", [{}])[0].get("data", {}).get("doc_ids", [])
+    require(sources and all(f"[{doc_id}]" in answer for doc_id in sources), "A2A research is missing cited sources")
+    _, body, _ = request(
+        f"{RESEARCH_AGENT}/",
+        headers=headers,
+        payload={"jsonrpc": "2.0", "id": "get-cp4", "method": "tasks/get", "params": {"id": result["id"]}},
+    )
+    require(json.loads(body).get("result") == result, "A2A task lookup did not return the completed task")
+    return sources
+
+
+def verify_gold(viewer_token, account_id):
+    headers = {"Authorization": f"Bearer {secret('PIPELINE_TOKEN')}"}
+    deadline = time.monotonic() + 180
+    while True:
+        status, body, _ = request(f"{PIPELINE}/facts/{account_id}", headers=headers, expected=(200, 404))
+        if status == 200:
+            break
+        require(time.monotonic() < deadline, f"Gold never published account {account_id}")
+        time.sleep(5)
+    expected_fact = json.loads(body)
+    fact = direct_mcp_call(MCP_DATA, viewer_token, "query_gold", {"account_id": account_id})
+    require(fact["rows"] == [expected_fact], "MCP account facts differ from published Gold")
+    listing = direct_mcp_call(MCP_DATA, viewer_token, "query_gold", {})
+    require(expected_fact in listing["rows"], "MCP account list is missing the published fact")
+    _, body, _ = request(f"{PIPELINE}/gold/region_summary", headers=headers)
+    expected_summary = json.loads(body)
+    summary = direct_mcp_call(MCP_DATA, viewer_token, "query_gold", {"view": "region_summary"})
+    version = expected_summary["gold_version"]
+    require(
+        summary["gold_version"] == version
+        and summary["rows"] == [{**row, "gold_version": version} for row in expected_summary["items"]],
+        "MCP region summary differs from published Gold",
+    )
+    return version
+
+
+def verify_documents(viewer_token, analyst_token):
+    deadline = time.monotonic() + 180
+    while True:
+        response = direct_mcp_call(
+            MCP_KNOWLEDGE, viewer_token, "get_document", {"doc_id": "DOC-CREDIT-02"},
+            expected=(200, 404, 502),
+        )
+        document = json.loads(response).get("result", {}).get("structuredContent")
+        if document:
+            break
+        require(time.monotonic() < deadline, "CP3 did not make DOC-CREDIT-02 available through MCP")
+        time.sleep(5)
+    require(document.get("doc_id") == "DOC-CREDIT-02", "MCP returned the wrong public document")
+    restricted = {"doc_id": "DOC-CREDIT-05"}
+    direct_mcp_call(MCP_KNOWLEDGE, viewer_token, "get_document", restricted, expected=(404,))
+    document = direct_mcp_call(MCP_KNOWLEDGE, analyst_token, "get_document", restricted)
+    require(document.get("doc_id") == "DOC-CREDIT-05", "Analyst could not retrieve the restricted document")
+
+
+def count_credit_requests(key):
+    result = subprocess.run(
+        [
+            "docker", "compose", "-f", "compose.yaml", "-f", "compose.postgres.yaml",
+            "--profile", "core", "exec", "-T", "postgres", "psql", "-XAtq", "-v",
+            "ON_ERROR_STOP=1", "-v", f"request_key={key}", "-U", "postgres", "-d", "capstone",
+        ],
+        input="SELECT count(*) FROM erp.credit_requests WHERE idempotency_key = :'request_key';\n",
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    require(result.returncode == 0, "Could not verify the credit request row count in PostgreSQL")
+    return result.stdout.strip()
 
 
 def main():
@@ -195,7 +290,7 @@ def main():
     lines = [f"CP4 · {datetime.now(timezone.utc).isoformat(timespec='seconds')}"]
 
     tool_count = verify_gateway(analyst_token)
-    lines.append(f"LiteLLM /mcp: tools/list returned {tool_count} tools from all three MCP servers")
+    lines.append(f"LiteLLM /mcp: listed {tool_count} tools and called describe_dataset with analyst JWT")
 
     _, body, _ = request(
         f"{AGENT_API}/tools/call",
@@ -217,6 +312,10 @@ def main():
 
     accounts = direct_mcp_call(MCP_DATA, analyst_token, "read_crm", {"limit": 1})
     require(accounts and accounts[0].get("id"), "Unable to select a seeded CRM account")
+    gold_version = verify_gold(viewer_token, accounts[0]["id"])
+    lines.append(f"mcp-data: account and region data match published Gold version {gold_version}")
+    verify_documents(viewer_token, analyst_token)
+    lines.append("mcp-knowledge: public document resolves and analyst-only document is filtered by role")
     request_key = f"cp4-{uuid.uuid4()}"
     request_args = {
         "account_id": accounts[0]["id"],
@@ -229,15 +328,14 @@ def main():
     require(first.get("created") is True, "First credit request was not newly created")
     require(replay.get("created") is False, "Repeated credit request was not recognized as a replay")
     require(first.get("request_id") == replay.get("request_id"), "Idempotent request IDs differ")
+    require(count_credit_requests(request_key) == "1", "PostgreSQL should contain exactly one request for the key")
     lines.append("mcp-actions: repeating one idempotency key returned the same request without a duplicate")
 
-    a2a_state = verify_a2a()
+    sources = verify_a2a()
     lines.append(
         "research-agent: public card readable; unauthenticated task denied; "
-        f"authenticated task reached {a2a_state}"
+        f"authenticated task completed with citations {sources}"
     )
-    if a2a_state == "failed":
-        lines.append("research-agent note: check CP3 documents/Qdrant and model configuration for task completion")
     lines.append("CP4 PASS")
     print("\n".join(lines))
     with tempfile.NamedTemporaryFile(mode="w", dir=EVIDENCE.parent, delete=False) as report:
@@ -252,6 +350,7 @@ if __name__ == "__main__":
         OSError,
         URLError,
         TimeoutError,
+        subprocess.TimeoutExpired,
         ValueError,
         KeyError,
         IndexError,

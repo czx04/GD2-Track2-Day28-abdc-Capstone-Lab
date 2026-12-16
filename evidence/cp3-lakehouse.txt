@@ -1,0 +1,11 @@
+CP3 · 2026-12-15T12:55:21+00:00
+Airflow: DAGs vin_cdc_lakehouse and vin_documents_qdrant registered and unpaused
+Initial publication: gold_version=0
+Check 1 (CDC->Gold): C-1001 credit_vnd 1430000000 -> 1431000000, gold_version 0 -> 1
+Check 2a (Contract gate): cp3_contract_fail_1797339363244 contract_check=failed (try_number=1), silver_to_gold=upstream_failed, gold_version=1 unchanged, quarantine_objects=1
+Check 2b (Recovery): restored C-1001 credit_vnd=1430000000, green run published gold_version=2
+Check 3 (Delete propagation): C-999999 published then vanished from /facts (404) and serving.account_features
+Check 4 (Bronze idempotency): 2 idle POST /steps/bronze calls returned changed=False, bronze/cdc rows=2966
+Check 5 (Qdrant docs): 43 points; top viewer hits=['DOC-CREDIT-02', 'DOC-CREDIT-01', 'DOC-VENDOR-07']; DOC-CREDIT-05 excluded for viewer and included for analyst
+Check 6 (Observability): 50 OpenLineage events (['COMPLETE', 'FAIL', 'START']); Prometheus /metrics exposes day28_pipeline_gold_version and day28_pipeline_steps_total
+CP3 PASS

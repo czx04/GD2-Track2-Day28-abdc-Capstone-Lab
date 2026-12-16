@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 import uuid
 from typing import Any
@@ -27,6 +28,8 @@ def agent_card() -> dict[str, Any]:
         "version": "1.0.0",
         "protocolVersion": "0.3.0",
         "capabilities": {"streaming": False, "pushNotifications": False},
+        "securitySchemes": {"bearerToken": {"type": "http", "scheme": "bearer"}},
+        "security": [{"bearerToken": []}],
         "defaultInputModes": ["text/plain"],
         "defaultOutputModes": ["text/plain", "application/json"],
         "skills": [
@@ -92,8 +95,6 @@ async def _search_policy(question: str) -> list[dict[str, Any]]:
 
 
 async def _summarize(question: str, documents: list[dict[str, Any]]) -> str:
-    if not documents:
-        return "Tôi chưa tìm thấy tài liệu chính sách phù hợp để trả lời câu hỏi này."
     litellm_url = os.getenv("LITELLM_URL", "http://litellm:4000").rstrip("/")
     evidence = [
         {
@@ -150,9 +151,18 @@ def _task(
     artifacts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     result = {
+        "kind": "task",
         "id": task_id,
         "contextId": context_id,
-        "status": {"state": state, "message": {"role": "agent", "parts": [{"kind": "text", "text": message}]}},
+        "status": {
+            "state": state,
+            "message": {
+                "kind": "message",
+                "messageId": str(uuid.uuid4()),
+                "role": "agent",
+                "parts": [{"kind": "text", "text": message}],
+            },
+        },
         "artifacts": artifacts or [],
     }
     TASKS[task_id] = result
@@ -171,7 +181,7 @@ async def a2a(request: Request) -> JSONResponse:
     method = body.get("method")
     request_id = body.get("id")
     params = body.get("params") or {}
-    if method in {"tasks/get", "tasks/resubscribe"}:
+    if method == "tasks/get":
         task_id = params.get("id", params.get("taskId"))
         task = TASKS.get(task_id)
         if task is None:
@@ -211,9 +221,14 @@ async def a2a(request: Request) -> JSONResponse:
     _task(task_id, context_id, "working", "Đang tìm tài liệu chính sách.")
     try:
         documents = await _search_policy(question)
+        if not documents:
+            raise RuntimeError("Không tìm thấy tài liệu chính sách phù hợp.")
         _task(task_id, context_id, "working", f"Đã tìm thấy {len(documents)} tài liệu.")
         answer = await _summarize(question, documents)
-        sources = [item.get("doc_id") for item in documents if item.get("doc_id")]
+        document_ids = {item["doc_id"] for item in documents if item.get("doc_id")}
+        sources = list(dict.fromkeys(re.findall(r"\[(DOC-[A-Z0-9-]+)\]", answer)))
+        if not sources or not set(sources) <= document_ids:
+            raise RuntimeError("Câu trả lời thiếu trích dẫn hoặc trích tài liệu ngoài kết quả tìm kiếm.")
         artifacts = [
             {
                 "artifactId": "answer",

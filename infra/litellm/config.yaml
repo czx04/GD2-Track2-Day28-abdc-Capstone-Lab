@@ -16,14 +16,17 @@ model_list:
 
 mcp_servers:
   mcp_data:
+    server_id: mcp_data
     url: http://mcp-data:8000/mcp
     transport: http
     auth_type: none
   mcp_knowledge:
+    server_id: mcp_knowledge
     url: http://mcp-knowledge:8000/mcp
     transport: http
     auth_type: none
   mcp_actions:
+    server_id: mcp_actions
     url: http://mcp-actions:8000/mcp
     transport: http
     auth_type: none

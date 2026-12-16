@@ -1,4 +1,5 @@
 import os
+import uuid
 from typing import Any
 
 import httpx
@@ -52,10 +53,14 @@ async def _call_tool(tool: str, args: dict[str, Any], bearer: str) -> Any:
         payload = {
             "jsonrpc": "2.0",
             "id": "backend-research",
-            "method": "tasks/send",
+            "method": "message/send",
             "params": {
-                "id": "backend-research",
-                "message": {"role": "user", "parts": [{"type": "text", "text": args.get("question", "")}]},
+                "message": {
+                    "kind": "message",
+                    "messageId": str(uuid.uuid4()),
+                    "role": "user",
+                    "parts": [{"kind": "text", "text": args.get("question", "")}],
+                },
             },
         }
         headers = {"Authorization": f"Bearer {os.environ['A2A_TOKEN']}"}
@@ -71,7 +76,8 @@ async def _call_tool(tool: str, args: dict[str, Any], bearer: str) -> Any:
 
     try:
         endpoint = "/" if tool == "ask_research_agent" else "/mcp"
-        async with httpx.AsyncClient(timeout=30) as client:
+        timeout = 120 if tool == "ask_research_agent" else 30
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 f"{url.rstrip('/')}{endpoint}",
                 headers=headers,

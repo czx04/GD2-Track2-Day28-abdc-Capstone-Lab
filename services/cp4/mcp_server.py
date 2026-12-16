@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 from typing import Any, Callable
+from urllib.parse import quote
 
 import httpx
 import psycopg
@@ -123,48 +124,36 @@ def query_gold(args: dict[str, Any], claims: dict[str, Any]) -> dict[str, Any]:
         if view == "region_summary":
             raise ValueError("account_id can only be used with account_facts")
 
-    with _db_connection() as connection:
-        if view == "account_facts":
-            where = " WHERE f.account_id = %s" if account_id else ""
-            params = (account_id,) if account_id else ()
-            rows = connection.execute(
-                "SELECT f.account_id, a.display_name, a.region, a.segment, f.credit_vnd, "
-                "f.confirmed_order_count, f.confirmed_total_vnd, f.open_request_count, "
-                "f.gold_version "
-                "FROM serving.account_features AS f "
-                "JOIN crm.accounts AS a ON a.id = f.account_id"
-                f"{where} ORDER BY f.account_id LIMIT 100",
-                params,
-            ).fetchall()
-        else:
-            rows = connection.execute(
-                "SELECT a.region, count(*) AS account_count, "
-                "sum(f.confirmed_order_count) AS confirmed_order_count, "
-                "sum(f.confirmed_total_vnd) AS confirmed_total_vnd, "
-                "max(f.gold_version) AS gold_version "
-                "FROM serving.account_features AS f "
-                "JOIN crm.accounts AS a ON a.id = f.account_id "
-                "GROUP BY a.region ORDER BY a.region"
-            ).fetchall()
-    versions = [row["gold_version"] for row in rows if row.get("gold_version") is not None]
-    return {"view": view, "gold_version": max(versions, default=0), "rows": rows}
+    if account_id is not None:
+        fact = _pipeline_request(f"/facts/{quote(account_id, safe='')}")
+        return {"view": view, "gold_version": fact["gold_version"], "rows": [fact]}
+    result = _pipeline_request(f"/gold/{view}")
+    gold_version = result["gold_version"]
+    rows = [{**row, "gold_version": gold_version} for row in result["items"]]
+    return {"view": view, "gold_version": gold_version, "rows": rows}
 
 
-def get_lineage(args: dict[str, Any], claims: dict[str, Any]) -> Any:
-    limit = _validate_limit(args.get("limit"), default=20, maximum=100)
+def _pipeline_request(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     pipeline_url = os.getenv("PIPELINE_URL", "http://pipeline:8000").rstrip("/")
     token = os.getenv("PIPELINE_TOKEN", "")
     try:
         response = httpx.get(
-            f"{pipeline_url}/lineage/events",
-            params={"limit": limit},
+            f"{pipeline_url}{path}",
+            params=params,
             headers={"Authorization": f"Bearer {token}"},
             timeout=10,
         )
+        if response.status_code == 404:
+            raise HTTPException(status_code=404, detail=response.json()["detail"])
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail="Pipeline lineage service request failed") from exc
+        raise HTTPException(status_code=502, detail="Pipeline service request failed") from exc
     return response.json()
+
+
+def get_lineage(args: dict[str, Any], claims: dict[str, Any]) -> dict[str, Any]:
+    limit = _validate_limit(args.get("limit"), default=20, maximum=100)
+    return _pipeline_request("/lineage/events", {"limit": limit})
 
 
 def _qdrant_headers() -> dict[str, str]:
@@ -254,7 +243,7 @@ def get_document(args: dict[str, Any], claims: dict[str, Any]) -> dict[str, Any]
         json={
             "filter": {
                 "must": [
-                    {"has_id": [doc_id]},
+                    {"key": "doc_id", "match": {"value": doc_id}},
                     _role_condition(claims["role"]),
                 ]
             },
@@ -469,7 +458,10 @@ async def mcp(request: Request) -> Response:
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             raise HTTPException(status_code=400, detail="Tool arguments must be an object")
-        result_value = HANDLERS[tool_name](arguments, claims)
+        try:
+            result_value = HANDLERS[tool_name](arguments, claims)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         result = {
             "content": [
                 {"type": "text", "text": json.dumps(result_value, ensure_ascii=False, default=str)}
