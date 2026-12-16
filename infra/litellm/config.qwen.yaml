@@ -1,0 +1,44 @@
+model_list:
+  - model_name: llm
+    litellm_params:
+      model: ollama/qwen2.5:3b
+      api_base: http://ollama-qwen:11434
+    model_info:
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+  - model_name: embed
+    litellm_params:
+      model: openai/embed
+      api_base: http://vllm-embedding:8000/v1
+      api_key: local-embedding
+    model_info:
+      mode: embedding
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+
+mcp_servers:
+  mcp_data:
+    server_id: mcp_data
+    url: http://mcp-data:8000/mcp
+    transport: http
+    auth_type: none
+  mcp_knowledge:
+    server_id: mcp_knowledge
+    url: http://mcp-knowledge:8000/mcp
+    transport: http
+    auth_type: none
+  mcp_actions:
+    server_id: mcp_actions
+    url: http://mcp-actions:8000/mcp
+    transport: http
+    auth_type: none
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+litellm_settings:
+  callbacks:
+    - prometheus
+    - langfuse
+  require_auth_for_metrics_endpoint: false
+

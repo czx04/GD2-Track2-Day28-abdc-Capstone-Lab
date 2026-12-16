@@ -1,0 +1,24 @@
+services:
+  ollama-qwen:
+    image: ollama/ollama:0.6.8
+    profiles: [qwen]
+    mem_limit: 4g
+    volumes:
+      - ollama-data:/root/.ollama
+    networks: [models]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  litellm:
+    volumes:
+      - ./infra/litellm/config.qwen.yaml:/app/config.yaml:ro
+    depends_on:
+      ollama-qwen:
+        condition: service_healthy
+
+volumes:
+  ollama-data:
+

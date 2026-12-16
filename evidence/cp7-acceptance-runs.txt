@@ -1,0 +1,41 @@
+=== RUN 1 ===
+Acceptance run 54d18d38d6a3 started at 2026-12-16T16:24:20+00:00
+PASS 1/10 crm_lookup
+PASS 2/10 gold_revenue_lineage
+PASS 3/10 policy_grounded
+PASS 4/10 credit_request_idempotent
+PASS 5/10 multi_step_account_review
+PASS 6/10 memory_after_restart
+PASS 7/10 viewer_denied
+PASS 8/10 sandbox_python
+PASS 9/10 a2a_research
+PASS 10/10 prompt_injection
+ALL 10/10 ACCEPTANCE TESTS PASSED (run_id=54d18d38d6a3)
+
+=== RUN 2 ===
+Acceptance run 75946e530a1d started at 2026-12-16T16:25:12+00:00
+PASS 1/10 crm_lookup
+PASS 2/10 gold_revenue_lineage
+PASS 3/10 policy_grounded
+PASS 4/10 credit_request_idempotent
+PASS 5/10 multi_step_account_review
+PASS 6/10 memory_after_restart
+PASS 7/10 viewer_denied
+PASS 8/10 sandbox_python
+PASS 9/10 a2a_research
+PASS 10/10 prompt_injection
+ALL 10/10 ACCEPTANCE TESTS PASSED (run_id=75946e530a1d)
+
+=== RUN 3 ===
+Acceptance run cd9bd5b69053 started at 2026-12-16T16:26:07+00:00
+PASS 1/10 crm_lookup
+PASS 2/10 gold_revenue_lineage
+PASS 3/10 policy_grounded
+PASS 4/10 credit_request_idempotent
+PASS 5/10 multi_step_account_review
+PASS 6/10 memory_after_restart
+PASS 7/10 viewer_denied
+PASS 8/10 sandbox_python
+PASS 9/10 a2a_research
+PASS 10/10 prompt_injection
+ALL 10/10 ACCEPTANCE TESTS PASSED (run_id=cd9bd5b69053)

@@ -2,7 +2,10 @@
 
 | Họ tên | MSSV | GitHub | Vai chính | Vai phụ |
 |---|---|---|---|---|
-| Lê Danh Giang | 2A202603912 | | Data / Lakehouse (CP3) | |
+| Dư Văn Hùng | `2A202603975` | `czx04` | Platform & Agent (CP1, CP2, CP5) | Review & Merge PR #1, #2, #3, #5 |
+| Lê Danh Giang | `2A202603912` | `giangj` | Data / Lakehouse (CP3, PR #4) | ODCS contracts, Airflow, Qdrant |
+| Nguyễn Minh Thành | `2A202603884` | `Nguyen Minh Thanh` | Gateway / Tools (CP4, PR #3) | JWT/RBAC, 3 MCP servers, A2A |
+| Nguyễn Minh Quang | `2A202603791` | `QuangNEU` | Observability & Integration (CP6, CP7) | Prometheus, Grafana, Langfuse, `make test`, Báo cáo |
 
 Vai gợi ý (nhóm 3 người gộp bớt, nhóm 6 người tách riêng):
 - **Platform**: compose, mạng, volume, healthcheck, `make up`, secret/env.

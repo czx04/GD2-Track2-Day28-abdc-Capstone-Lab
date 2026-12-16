@@ -78,6 +78,20 @@ make up
 
 `make up` chạy đến CP6 và đợi Gold cùng tài liệu chính sách sẵn sàng. Grafana ở cổng `28105`, Prometheus ở `28106`, Langfuse ở `28109`. Các cổng bind vào `127.0.0.1`. Xem [cấu hình quan sát](infra/observability/README.md) để mở dashboard và xem trace.
 
+## Chạy checkpoint CP7 (Tích hợp & Kiểm thử chấp nhận)
+
+```bash
+make up
+make test
+```
+
+`make test` chạy [tests/acceptance.py](tests/acceptance.py) cho toàn bộ 10 ca chấp nhận, đối chiếu sự thật qua `/tools/call` và PostgreSQL, kiểm tra Langfuse trace theo `sessionId` và quét log `agent-api` để đảm bảo không lộ bí mật.
+
+## Mở rộng (Điểm cộng)
+
+- **Thử tải & Chaos**: chạy `make load-chaos` ([scripts/load_chaos.py](scripts/load_chaos.py)) để đo p50/p95 và thời gian phục hồi khi restart `mcp-data`.
+- **Profile Qwen cục bộ**: dùng [compose.qwen.yaml](compose.qwen.yaml) (`--profile qwen`) cùng [infra/litellm/config.qwen.yaml](infra/litellm/config.qwen.yaml) để chạy `ollama/qwen2.5:3b` không cần API key ngoài.
+
 ## Bài toán
 
 Một nhà phân phối thiết bị văn phòng cần trợ lý trả lời bằng tiếng Việt về khách hàng, đơn hàng, hạn mức tín dụng và chính sách nội bộ; được phép đề xuất **nâng hạn mức** nhưng chỉ ghi vào ERP sau khi người có quyền duyệt. Mọi câu trả lời phải đi qua dữ liệu thật của hệ thống (CRM/ERP -> CDC -> lakehouse Gold), có phân quyền, có vết (trace) và đo được (metrics).
