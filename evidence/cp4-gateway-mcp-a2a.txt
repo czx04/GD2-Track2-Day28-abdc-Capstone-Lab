@@ -1,0 +1,9 @@
+CP4 · 2026-12-16T00:03:02+00:00
+LiteLLM /mcp: listed 8 tools and called describe_dataset with analyst JWT
+agent-api: viewer was denied read_erp with HTTP 403
+mcp-data: viewer was denied read_erp directly with HTTP 403
+mcp-data: account and region data match published Gold version 6
+mcp-knowledge: public document resolves and analyst-only document is filtered by role
+mcp-actions: repeating one idempotency key returned the same request without a duplicate
+research-agent: public card readable; unauthenticated task denied; authenticated task completed with citations ['DOC-CREDIT-02', 'DOC-CREDIT-01']
+CP4 PASS

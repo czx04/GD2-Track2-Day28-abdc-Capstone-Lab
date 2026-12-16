@@ -21,8 +21,8 @@ Tự kiểm (đây là phần hay mất điểm):
 5. Tìm kiếm ngữ nghĩa "Ai được phê duyệt hạn mức tín dụng?" trả đúng tài liệu tín dụng.
 
 ## CP4 · Gateway, MCP, A2A
-JWT dùng chung, 3 MCP server, `/mcp` trên LiteLLM chuyển tiếp JWT, research-agent.
-Tự kiểm: `tools/list` thấy đủ công cụ; viewer gọi `read_erp` -> 403/từ chối ở **cả** backend và MCP trực tiếp; `create_credit_request` gọi 2 lần cùng key -> 1 dòng; agent card đọc được không cần token, gửi tác vụ cần token.
+JWT dùng chung, 3 MCP server, `/mcp` trên LiteLLM chuyển tiếp JWT, research-agent. Chạy `make up-cp4`, sau đó `make verify-cp4`; kết quả được lưu ở `evidence/cp4-gateway-mcp-a2a.txt`.
+Tự kiểm: `tools/list` thấy đủ công cụ; viewer gọi `read_erp` -> 403/từ chối ở **cả** backend và MCP trực tiếp; `create_credit_request` gọi 2 lần cùng key -> 1 dòng; agent card đọc được không cần token, gửi tác vụ cần token. Tác vụ research cần CP3 nạp tài liệu vào Qdrant.
 
 ## CP5 · Agent
 agent-api, bộ nhớ Postgres, duyệt người, sandbox-runner.

@@ -221,10 +221,9 @@ def create_app(
             )
         return manifest
 
-    @application.get("/facts/{account_id}", dependencies=[Depends(require_token)])
-    def get_account_fact(account_id: str) -> dict[str, Any]:
-        manifest = lake_store.get_json(MANIFEST_KEY)
-        if manifest is None or "gold_version" not in manifest:
+    def read_published_account_facts() -> tuple[int, list[dict[str, Any]]]:
+        manifest = get_publication()
+        if "gold_version" not in manifest:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="No Gold publication available",
@@ -235,7 +234,17 @@ def create_app(
             empty_schema=GOLD_ACCOUNT_FACTS_SCHEMA,
             version=gold_version,
         )
-        for row in tbl.to_pylist():
+        return gold_version, tbl.to_pylist()
+
+    @application.get("/gold/account_facts", dependencies=[Depends(require_token)])
+    def list_account_facts(limit: int = Query(default=100, ge=1, le=100)) -> dict[str, Any]:
+        gold_version, rows = read_published_account_facts()
+        return {"gold_version": gold_version, "items": rows[:limit]}
+
+    @application.get("/facts/{account_id}", dependencies=[Depends(require_token)])
+    def get_account_fact(account_id: str) -> dict[str, Any]:
+        gold_version, rows = read_published_account_facts()
+        for row in rows:
             if row["account_id"] == account_id:
                 return {**row, "gold_version": gold_version}
         raise HTTPException(

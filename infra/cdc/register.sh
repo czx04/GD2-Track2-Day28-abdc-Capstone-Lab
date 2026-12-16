@@ -5,6 +5,7 @@ connectors=http://connect:8083/connectors
 connector=vin-postgres
 response=$(mktemp)
 trap 'rm -f "$response"' EXIT
+restart_requested=false
 
 for attempt in $(seq 1 30); do
     if code=$(curl -s --max-time 5 -o "$response" -w '%{http_code}' "$connectors/$connector/status"); then
@@ -18,7 +19,18 @@ RUNNING')
                         echo "$connector and its task are RUNNING"
                         exit 0
                         ;;
-                    *FAILED*|*PAUSED*|*STOPPED*)
+                    *FAILED*)
+                        if [ "$restart_requested" = false ] &&
+                            grep -Fq 'Connection to postgres:5432 refused' "$response" &&
+                            curl -fsS --max-time 15 -X POST "$connectors/$connector/tasks/0/restart"; then
+                            restart_requested=true
+                            echo "Restarted $connector task after PostgreSQL became healthy."
+                            continue
+                        fi
+                        echo "$connector or its task has failed. Inspect the Connect status and logs." >&2
+                        exit 1
+                        ;;
+                    *PAUSED*|*STOPPED*)
                         echo "$connector or its task is inactive. Inspect the Connect status and logs." >&2
                         exit 1
                         ;;

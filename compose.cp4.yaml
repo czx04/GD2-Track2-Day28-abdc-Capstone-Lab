@@ -1,0 +1,147 @@
+services:
+  mcp-data:
+    build:
+      context: ./services/cp4
+    profiles: [cp4]
+    command: ["uvicorn", "mcp_server:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      SERVICE_NAME: mcp-data
+      DATABASE_URL: postgresql://agent_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@postgres:5432/capstone
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      PIPELINE_URL: http://pipeline:8000
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN:?Set PIPELINE_TOKEN}
+    ports:
+      - "127.0.0.1:28112:8000"
+    networks: [core-net, agents-net]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pipeline:
+        condition: service_healthy
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 6
+
+  mcp-knowledge:
+    build:
+      context: ./services/cp4
+    profiles: [cp4]
+    command: ["uvicorn", "mcp_server:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      SERVICE_NAME: mcp-knowledge
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      LITELLM_URL: http://litellm:4000
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY}
+    env_file:
+      - path: .work/cp4-secrets/agent.env
+        required: false
+    ports:
+      - "127.0.0.1:28113:8000"
+    networks: [core-net, agents-net]
+    depends_on:
+      litellm:
+        condition: service_healthy
+      qdrant-health:
+        condition: service_healthy
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 6
+
+  mcp-actions:
+    build:
+      context: ./services/cp4
+    profiles: [cp4]
+    command: ["uvicorn", "mcp_server:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      SERVICE_NAME: mcp-actions
+      DATABASE_URL: postgresql://agent_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@postgres:5432/capstone
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+    ports:
+      - "127.0.0.1:28114:8000"
+    networks: [core-net, agents-net]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 6
+
+  research-agent:
+    build:
+      context: ./services/cp4
+    profiles: [cp4]
+    command: ["uvicorn", "research_agent:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      A2A_TOKEN: ${A2A_TOKEN:?Set A2A_TOKEN}
+      A2A_PUBLIC_URL: http://localhost:28111
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      LITELLM_URL: http://litellm:4000
+      MCP_KNOWLEDGE_URL: http://mcp-knowledge:8000
+    env_file:
+      - path: .work/cp4-secrets/research.env
+        required: false
+    ports:
+      - "127.0.0.1:28111:8000"
+    networks: [agents-net]
+    depends_on:
+      litellm:
+        condition: service_healthy
+      mcp-knowledge:
+        condition: service_healthy
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 6
+
+  agent-api:
+    build:
+      context: ./services/cp4
+    profiles: [cp4]
+    command: ["uvicorn", "backend:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      A2A_TOKEN: ${A2A_TOKEN:?Set A2A_TOKEN}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD:?Set ANALYST_PASSWORD}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:?Set VIEWER_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      MCP_ACTIONS_URL: http://mcp-actions:8000
+      MCP_DATA_URL: http://mcp-data:8000
+      MCP_KNOWLEDGE_URL: http://mcp-knowledge:8000
+      RESEARCH_AGENT_URL: http://research-agent:8000
+    env_file:
+      - path: .work/cp4-secrets/agent.env
+        required: false
+    ports:
+      - "127.0.0.1:28101:8000"
+    networks: [agents-net]
+    depends_on:
+      mcp-actions:
+        condition: service_healthy
+      mcp-data:
+        condition: service_healthy
+      mcp-knowledge:
+        condition: service_healthy
+      research-agent:
+        condition: service_healthy
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 6
