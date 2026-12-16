@@ -10,7 +10,7 @@ DATA_SEED ?= 28
 export DATA_SEED
 DATA_DIR = .work/cp2-data/$(DATA_SEED)
 
-.PHONY: init-env models up up-core up-cp2 up-cp3 up-cp4 up-cp5 up-cp6 gateway-keys sandbox-image verify verify-core verify-embedding verify-cp2 verify-cp3 verify-cp4 test-cp4 status stop
+.PHONY: init-env models up up-core up-cp2 up-cp3 up-cp4 up-cp5 up-cp6 gateway-keys sandbox-image verify verify-core verify-embedding verify-cp2 verify-cp3 verify-cp4 test test-cp4 load-chaos status stop
 
 init-env:
 	sh scripts/init-env.sh
@@ -73,6 +73,12 @@ verify-cp3:
 
 verify-cp4:
 	python3 scripts/verify-cp4.py
+
+test:
+	python3 tests/acceptance.py
+
+load-chaos:
+	python3 scripts/load_chaos.py
 
 test-cp4:
 	$(COMPOSE) --profile cp4 run --build --rm --no-deps mcp-data python -m unittest -v test_auth

@@ -1,0 +1,2 @@
+﻿Load test (40 req, 8 workers): 40/40 ok, p50=66.8ms, p95=114.0ms
+Chaos test (restart mcp-data): recovered=True in 3.15s
