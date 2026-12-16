@@ -1,0 +1,17 @@
+CP6 · 2026-12-16T12:55:04+00:00
+Prometheus: 10/10 targets up
+  agent-api: up
+  litellm: up
+  mcp-actions: up
+  mcp-data: up
+  mcp-knowledge: up
+  pipeline: up
+  prometheus: up
+  qdrant: up
+  research-agent: up
+  sandbox-runner: up
+Prometheus rules: day28:chat_availability:ratio1h, day28:chat_latency:p95_5m, ChatAvailabilityLow, ChatLatencyHigh, PipelineStalled, PipelineErrors, ScrapeDown
+Grafana provisioning: dashboard configuration contains 16 panels.
+LiteLLM completion traces 23
+Agent trace and spans f95e9daa09074e9ba169b7441d15a340 ['agent-chat', 'tool:get_lineage', 'tool:query_gold']
+Acceptance trace verification: 12 agent-chat sessions correlated with tool spans; credential scan passed.
