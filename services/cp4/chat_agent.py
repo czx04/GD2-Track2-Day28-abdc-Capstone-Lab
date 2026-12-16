@@ -26,6 +26,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from auth import TOOL_ROLES
 from mcp_server import TOOL_DEFINITIONS
+from telemetry import tool_span
 
 CHAT_COUNT = Counter("day28_agent_chats_total", "Chat and resume outcomes", ["outcome"])
 CHAT_SECONDS = Histogram("day28_agent_chat_seconds", "Chat and resume latency")
@@ -339,6 +340,8 @@ class ChatAgent:
         if explicit:
             if role not in TOOL_ROLES[CREDIT]:
                 DENIED_COUNT.labels(CREDIT, role).inc()
+                with tool_span(CREDIT, role) as span:
+                    span.deny()
                 return Command(
                     goto="_plan",
                     update={
@@ -424,6 +427,8 @@ class ChatAgent:
             called.append(tool)
             if role not in TOOL_ROLES[tool]:
                 DENIED_COUNT.labels(tool, role).inc()
+                with tool_span(tool, role) as span:
+                    span.deny()
                 denied.append(tool)
                 notices.append(f"TỪ CHỐI: Vai trò hiện tại không có quyền dùng {tool}.")
                 continue

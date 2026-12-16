@@ -1,0 +1,60 @@
+groups:
+  - name: cp6
+    rules:
+      - record: day28:chat_availability:ratio1h
+        expr: |
+          sum(increase(day28_chat_total{outcome="success"}[1h]))
+            / sum(increase(day28_chat_total[1h]))
+      - record: day28:chat_latency:p95_5m
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(day28_chat_seconds_bucket[5m])))
+      - alert: ChatAvailabilityLow
+        expr: |
+          (day28:chat_availability:ratio1h < 0.99)
+            and (sum(increase(day28_chat_total[1h])) >= 10)
+        labels:
+          severity: warning
+        annotations:
+          summary: Chat availability is below 99% in the last hour.
+      - alert: ChatLatencyHigh
+        expr: |
+          (day28:chat_latency:p95_5m > 20)
+            and (sum(increase(day28_chat_seconds_count[5m])) >= 5)
+        labels:
+          severity: warning
+        annotations:
+          summary: Chat p95 exceeds 20 seconds in the last five minutes.
+      - alert: PipelineStalled
+        expr: |
+          (
+            (max(max_over_time(day28_pipeline_bronze_heartbeat_seconds[15m])) or vector(0))
+              <= time() - 900
+          ) and on () (up{job="pipeline"} offset 15m)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Pipeline has not completed bronze successfully in 15 minutes.
+      - alert: PipelineErrors
+        # Pipeline counters are initialized when each outcome first occurs.
+        expr: |
+          sum by (step) (
+            (
+              (
+                day28_pipeline_steps_total{outcome=~"error|failed"}
+                  unless day28_pipeline_steps_total{outcome=~"error|failed"} offset 10m
+              ) and on (job, instance) (up{job="pipeline"} offset 10m == 1)
+            )
+            or increase(day28_pipeline_steps_total{outcome=~"error|failed"}[10m])
+          ) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Pipeline step {{ $labels.step }} reported a failure in the last 10 minutes.'
+      - alert: ScrapeDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Prometheus cannot scrape {{ $labels.job }}.'
